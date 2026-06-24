@@ -1,0 +1,60 @@
+# ── Environment / secrets ───────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# ── Python ───────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+coverage.xml
+*.ipynb_checkpoints
+
+# ── Node / Next.js ───────────────────────────────────────────────────────
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# ── Models & datasets (never commit binaries) ───────────────────────────
+ai-engine/models/*.onnx
+ai-engine/models/*.pth
+ai-engine/models/checkpoints/
+data/raw/
+data/processed/
+*.weights
+
+# ── Logs ─────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── MLOps artifacts ──────────────────────────────────────────────────────
+mlruns/
+mlflow.db
+wandb/
+
+# ── Docker ───────────────────────────────────────────────────────────────
+docker-compose.override.yml
+
+# ── OS / Editor ──────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# ── Build outputs ────────────────────────────────────────────────────────
+dist/
+build/
+*.sarif
