@@ -1,0 +1,52 @@
+# Default settings. Copy this file and pass it with `-c`, or override single
+# values with env vars, e.g. FA_RECOGNITION__THRESHOLD=0.6
+
+detection:
+  backend: mtcnn          # mtcnn | yunet | haar
+  min_face: 48            # px; smaller faces are too blurry to identify reliably
+  min_prob: 0.92
+
+recognition:
+  backend: facenet        # facenet (pretrained, works out of the box) | arcface (own checkpoint)
+  checkpoint: weights/arcface_ir50.pt
+  arch: ir50
+  device: cpu
+  flip_tta: true
+  # Pick the threshold from your own validation run, it depends on the model.
+  # verification.py prints the 10-fold threshold; identification.py prints the
+  # threshold for a target false-positive identification rate.
+  threshold: 0.55
+  margin: 0.05
+
+tracking:
+  iou_match: 0.3
+  max_missed: 10
+  min_frames: 3
+  aggregation: quality    # quality | mean | best
+
+liveness:
+  enabled: false          # needs weights/antispoof.pt from train_antispoof
+  checkpoint: weights/antispoof.pt
+  threshold: 0.7
+  motion_check: true
+  min_motion: 0.004
+
+attendance:
+  shift_start: "09:30"
+  shift_end: "17:30"
+  grace_minutes: 10
+  early_leave_minutes: 15
+  cooldown_seconds: 60
+  weekend_days: [5, 6]    # Saturday, Sunday (Monday = 0)
+  holidays: []            # ["2027-01-26", "2027-08-15"]
+  timezone: Asia/Kolkata
+
+storage:
+  db_path: data/attendance.db
+  gallery_path: data/gallery.npz
+  snapshot_dir: data/snapshots
+
+api:
+  host: 0.0.0.0
+  port: 8000
+  api_key: ""             # set this (or FA_API__API_KEY) before exposing the API on a network
