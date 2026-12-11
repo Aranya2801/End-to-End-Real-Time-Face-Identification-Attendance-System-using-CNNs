@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Face Attendance System Contributors
+Copyright (c) 2026 Aranya Ghosh
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -25,7 +25,7 @@ SOFTWARE.
 NOTE ON THIRD-PARTY MODELS AND DATASETS: this license covers the original
 source code in this repository only. Pretrained model weights you download
 (ArcFace, FaceNet, RetinaFace, InsightFace, etc.) and datasets referenced in
-docs/dataset-guide.md (VGGFace2, CASIA-WebFace, LFW, CelebA-Spoof, etc.) are
+docs/experiments.md (VGGFace2, CASIA-WebFace, LFW, CelebA-Spoof, etc.) are
 governed by their own, separate licenses — review and comply with each
 before commercial use. Biometric data also carries its own regulatory
 obligations (GDPR, BIPA, CCPA, etc.) independent of software licensing —

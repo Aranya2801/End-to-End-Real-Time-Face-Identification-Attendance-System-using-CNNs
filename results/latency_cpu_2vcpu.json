@@ -1,0 +1,40 @@
+{
+  "device": "cpu",
+  "torch_threads": 2,
+  "cpu": "x86_64",
+  "models": {
+    "mobilefacenet": {
+      "params_m": 1.0,
+      "input": 112,
+      "b1_ms": 11.83,
+      "b1_p90_ms": 14.95,
+      "b4_ms": 31.86,
+      "b4_p90_ms": 38.44
+    },
+    "ir18": {
+      "params_m": 24.03,
+      "input": 112,
+      "b1_ms": 32.72,
+      "b1_p90_ms": 36.22,
+      "b4_ms": 98.99,
+      "b4_p90_ms": 105.78
+    },
+    "ir50": {
+      "params_m": 43.59,
+      "input": 112,
+      "b1_ms": 72.05,
+      "b1_p90_ms": 80.31,
+      "b4_ms": 211.87,
+      "b4_p90_ms": 222.19
+    },
+    "facenet (inception-resnet-v1)": {
+      "params_m": 23.48,
+      "input": 160,
+      "b1_ms": 41.4,
+      "b1_p90_ms": 44.65,
+      "b4_ms": 93.4,
+      "b4_p90_ms": 109.44
+    }
+  },
+  "mtcnn_640_ms": 86.14
+}

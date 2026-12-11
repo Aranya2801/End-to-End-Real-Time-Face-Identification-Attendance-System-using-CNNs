@@ -1,205 +1,204 @@
-<div align="center">
+# Real-time face identification attendance system
 
-# 🎯 ATTEND.AI
-### Real-Time Face Identification Attendance System
+Marks attendance from a camera feed. A CNN detects and aligns each face,
+a second CNN turns it into a 512-d embedding, and the embedding is matched
+against the enrolled people. Matches become check-in / check-out records
+with late and early-leave rules, and a small dashboard shows the day.
 
-**CNN-based recognition · Anti-spoofing liveness · Multi-camera tracking · Smart attendance rules**
+The focus is the recognition side rather than the web app: open-set matching (most faces a door camera sees are not in
+the gallery, so "who is the closest person" is the wrong question),
+identity decisions per track instead of per frame, and an evaluation
+setup that measures the system the way it is used (1:N with strangers,
+on video) in addition to LFW pair accuracy.
 
-[![CI](https://img.shields.io/badge/CI-passing-2DD4BF?style=flat-square)](.github/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](backend/requirements.txt)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.112-009688?style=flat-square&logo=fastapi&logoColor=white)](backend/requirements.txt)
-[![Next.js](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=next.js&logoColor=white)](frontend/package.json)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.3-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](ai-engine/requirements.txt)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](CONTRIBUTING.md)
-
-[Live Demo](#) · [Documentation](docs/) · [Report Bug](.github/ISSUE_TEMPLATE/bug_report.md) · [Request Feature](.github/ISSUE_TEMPLATE/feature_request.md)
-
-</div>
-
----
-
-## Overview
-
-ATTEND.AI is a full-stack, production-architected attendance platform that
-identifies people from live camera feeds — CCTV, IP cameras, or laptop
-webcams — and turns that into accurate, auditable attendance records
-automatically. It's built as three independently scalable services (AI
-inference, API, dashboard) rather than a monolithic script, so it can run
-as a weekend demo on a laptop or scale toward a real multi-building
-deployment.
-
-> **Honest scope note**: this repository ships complete, real source code
-> for every layer of the system. It does **not** ship pretrained model
-> weights or dataset binaries (see [`docs/model-guide.md`](docs/model-guide.md)
-> and [`docs/dataset-guide.md`](docs/dataset-guide.md) for exactly how to
-> obtain/train them), and the cloud deployment guidance is a tested
-> architecture pattern + service-mapping table rather than ready-to-apply
-> Terraform for three different clouds. See [`ROADMAP.md`](ROADMAP.md) for
-> what's deliberately not built yet.
-
-## Why this architecture
-
-| Decision | Reasoning |
-|---|---|
-| AI inference as a separate service from the API | GPU workloads scale on a completely different axis than REST traffic — see [`docs/architecture.md`](docs/architecture.md#why-fastapi-process-and-ai-engine-process-are-separate-services) |
-| ArcFace as the default recognition backend | Angular margin loss generalizes to unseen identities far better than plain softmax — see [`docs/model-guide.md`](docs/model-guide.md) |
-| Active *and* passive liveness, not just one | Each defeats failure modes the other doesn't — see [`docs/model-guide.md#liveness-detection`](docs/model-guide.md#liveness-detection) |
-| Unified `users` table for employees/students/admins | They're identical from the recognition system's perspective — see the model docstring in [`backend/app/models/user.py`](backend/app/models/user.py) |
-
-## ✨ Features
-
-**Recognition Pipeline** — RetinaFace detection → 5-point alignment →
-ArcFace/FaceNet embeddings → FAISS similarity search, all swappable behind
-one interface and benchmarked against each other.
-
-**Security** — passive anti-spoofing CNN (print/replay/mask attack
-detection) + active liveness (blink + head-turn), JWT auth with refresh
-tokens, 6-role RBAC, full audit logging.
-
-**Smart Attendance Engine** — automatic check-in/check-out, late-arrival
-and early-departure detection against configurable shifts, holiday and
-weekend handling, duplicate-event suppression.
-
-**Multi-Camera** — concurrent RTSP/IP-camera/CCTV/webcam ingestion with
-auto-reconnect, frame-skip tuning, and graceful degradation per camera.
-
-**Real-Time Dashboard** — Next.js + Tailwind console with live WebSocket
-event feed, attendance trends, department breakdown, check-in heatmaps.
-
-**MLOps** — ArcFace fine-tuning script with MLflow + Weights & Biases
-tracking, ONNX export, automated benchmarking against FaceNet/InsightFace
-on accuracy/precision/recall/F1/ROC-AUC.
-
-**Production-Ready Infra** — Docker Compose (dev + prod overlays),
-Kubernetes manifests with HPA, GitHub Actions CI/CD, Prometheus + Grafana,
-Trivy/CodeQL/gitleaks security scanning.
-
-## 🏗️ Architecture
-
-```mermaid
-flowchart LR
-    Cam[Cameras<br/>CCTV / IP / Webcam] --> AI[AI Engine<br/>GPU · Detect→Align→Match]
-    AI -->|events| Redis[(Redis)]
-    AI -->|attendance| API[Backend<br/>FastAPI]
-    API --> PG[(PostgreSQL)]
-    Redis -->|live feed| API
-    API -->|WebSocket| Dash[Dashboard<br/>Next.js]
-    API --> Dash
+```
+camera ──► MTCNN ──► 5-point ──► CNN embedding ──► IoU tracker ──► pooled ──► open-set ──► attendance
+           detect    align       (FaceNet or        (one track      embedding  match       rules + SQLite
+                     112/160px    own ArcFace)       per face)       (quality-  (threshold
+                                                                     weighted)  + margin)
 ```
 
-Full system architecture, recognition pipeline, ER diagram, deployment
-topology, and MLOps pipeline diagrams: **[`docs/architecture.md`](docs/architecture.md)**
+## What is in here
 
-## 📸 Screenshots
-
-> Dashboard screenshots go here once you have a running deployment to
-> capture — `docs/screenshots/` is the conventional location. The
-> dashboard's visual design (dark "ops console" theme with a live HUD
-> reticle on the recognition feed) is implemented in
-> [`frontend/components/dashboard/`](frontend/components/dashboard/).
-
-| Overview | Live Recognition | Analytics |
+| Part | File | Notes |
 |---|---|---|
-| `docs/screenshots/dashboard.png` | `docs/screenshots/live-feed.png` | `docs/screenshots/analytics.png` |
+| Detection | `faceattend/detection.py` | MTCNN (default, gives landmarks), YuNet, Haar |
+| Alignment | `faceattend/alignment.py` | Umeyama similarity transform to the ArcFace 5-point template |
+| Embedding CNNs | `faceattend/models/backbones.py` | IResNet-18/34/50, MobileFaceNet |
+| Margin losses | `faceattend/models/heads.py` | ArcFace, CosFace, normalised softmax |
+| Pretrained model | `faceattend/embedder.py` | InceptionResnetV1 trained on VGGFace2 (facenet-pytorch) |
+| Matching | `faceattend/gallery.py` | multi-template gallery, threshold + runner-up margin |
+| Tracking | `faceattend/tracker.py` | IoU tracker, best / mean / quality-weighted pooling |
+| Face quality | `faceattend/quality.py` | sharpness, size, pose, detector score |
+| Anti-spoofing | `faceattend/models/antispoof.py`, `liveness.py` | RGB + FFT two-branch CNN, landmark motion check |
+| Attendance rules | `faceattend/attendance.py` | shifts, grace period, cooldown, weekends, holidays |
+| API + dashboard | `faceattend/api.py`, `static/index.html` | FastAPI, plain JS, CSV export |
+| Training | `faceattend/training/` | recognition (margin loss) and anti-spoof training |
+| Evaluation | `faceattend/evaluation/` | LFW protocol, open-set 1:N, video pooling ablation, latency |
 
-## 🚀 Quick Start
+The method and the reasoning behind each choice are in
+[docs/method.md](docs/method.md). Experiment protocols and results are in
+[docs/experiments.md](docs/experiments.md).
 
-```bash
-git clone https://github.com/your-org/face-attendance-system.git
-cd face-attendance-system
-cp .env.example .env
-# edit .env: set SECRET_KEY, POSTGRES_PASSWORD at minimum
+## Setup
 
-docker compose up -d --build
-```
-
-| Service | URL |
-|---|---|
-| Dashboard | http://localhost:3000 |
-| API docs (Swagger) | http://localhost:8000/docs |
-| MLflow | http://localhost:5000 |
-| Grafana | http://localhost:3001 |
-
-Default seed login: `admin@attendance.local` — **see
-[`database/seed.sql`](database/seed.sql)** for how to generate a real
-password hash before first use (the shipped hash is a placeholder by
-design, not a real credential).
-
-The `ai-engine` service requires real model weights to actually run
-inference — it will start but won't recognize anyone until you place
-`.onnx` files in `ai-engine/models/` per
-**[`docs/model-guide.md`](docs/model-guide.md)**. The rest of the stack
-(dashboard, API, attendance rules, database) is fully functional without
-them for evaluating the system's behavior.
-
-For local development without Docker, Kubernetes deployment, and cloud
-provider guidance: **[`docs/deployment-guide.md`](docs/deployment-guide.md)**
-
-## 📂 Project Structure
-
-```
-face-attendance-system/
-├── ai-engine/              # PyTorch/ONNX recognition, liveness, anti-spoofing, training
-│   ├── src/                #   detection/ alignment/ recognition/ liveness/ camera/ benchmarking/
-│   ├── train/               #   ArcFace fine-tuning + config
-│   └── scripts/             #   dataset preprocessing
-├── backend/                # FastAPI REST + WebSocket API
-│   └── app/                 #   core/ models/ schemas/ api/v1/ services/ middleware/
-├── frontend/                # Next.js + TypeScript dashboard
-│   ├── app/                  #   pages: dashboard, attendance, analytics, cameras, users
-│   └── components/           #   ui/ dashboard/
-├── database/                # PostgreSQL schema.sql + seed.sql
-├── deployment/               # nginx.conf + Kubernetes manifests
-├── monitoring/                # Prometheus + Grafana config
-├── docs/                      # architecture, API, model, dataset, deployment guides
-├── scripts/                   # dataset download, enrollment export
-└── .github/                   # CI/CD workflows, issue/PR templates
-```
-
-## 🧠 Model Benchmark Results
-
-Run the benchmark harness yourself — results depend meaningfully on your
-GPU, ONNX Runtime version, and (most importantly) how representative your
-evaluation set is of your actual deployment conditions:
+Python 3.10 or newer.
 
 ```bash
-python -m ai-engine.src.benchmarking.benchmark \
-    --pairs data/lfw_pairs.txt --images-root data/lfw_aligned \
-    --backends arcface facenet
+git clone https://github.com/Aranya2801/End-to-End-Real-Time-Face-Identification-Attendance-System-using-CNNs.git
+cd End-to-End-Real-Time-Face-Identification-Attendance-System-using-CNNs
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+pip install --no-deps facenet-pytorch
 ```
 
-See **[`docs/model-guide.md`](docs/model-guide.md)** for the full backend
-comparison table and methodology notes.
+`facenet-pytorch` is installed with `--no-deps` because it pins an old
+torch version. Only its MTCNN and InceptionResnetV1 code is used, and both
+work with current torch. The MTCNN weights ship inside the package; the
+FaceNet weights (107 MB) are downloaded on first use.
 
-## 🗺️ Roadmap
+## Usage
 
-See **[`ROADMAP.md`](ROADMAP.md)** — including what's explicitly out of
-scope and why.
+Enroll people. The easiest way is one folder per person, named by their
+ID, with 3 to 10 photos taken under different lighting:
 
-## 🤝 Contributing
+```
+data/people/
+  21051234/  front.jpg  left.jpg  glasses.jpg ...
+  21051301/  ...
+```
 
-Contributions welcome across any layer — see **[`CONTRIBUTING.md`](CONTRIBUTING.md)**
-for setup, code style, testing expectations, and the database-migration
-workflow. Please also read **[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)**.
+```bash
+python -m faceattend enroll-dir data/people --department CSE
+```
 
-## 🔒 Security
+Or one at a time:
 
-This system handles biometric data and physical access logging — please
-read **[`SECURITY.md`](SECURITY.md)** before deploying it for anything
-beyond local evaluation, and report vulnerabilities privately rather than
-via public issues.
+```bash
+python -m faceattend add-person "Riya Sen" --id 21051234 --department CSE
+python -m faceattend enroll 21051234 photos/riya/
+```
 
-## 📄 License
+Run recognition on a webcam, a video file or an RTSP camera:
 
-MIT — see **[`LICENSE`](LICENSE)**. Note that pretrained model weights and
-datasets you use with this code carry their own separate licenses; see the
-note at the bottom of the LICENSE file.
+```bash
+python -m faceattend run --source 0 --show
+python -m faceattend run --source rtsp://user:pass@192.168.1.20/stream1 --every 2
+python -m faceattend run --source 0 rtsp://... --name gate lab     # two cameras
+```
 
----
+Start the dashboard and API on http://localhost:8000 (add `--camera 0`
+to run a camera in the same process):
 
-<div align="center">
-<sub>Built with FastAPI, PyTorch, Next.js, and PostgreSQL · Inspired by the gap between "GitHub face-recognition demo" and what an actual deployment requires</sub>
-</div>
+```bash
+python -m faceattend serve
+python -m faceattend report --day 2026-12-11      # same data in the terminal
+```
 
+Settings live in `configs/default.yaml`. Any value can be overridden
+from the environment, e.g. `FA_RECOGNITION__THRESHOLD=0.6`. Set
+`FA_API__API_KEY` before the API is reachable from other machines.
+
+With Docker: `cp .env.example .env && docker compose up --build`.
+
+### API
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/health` | enrolled count |
+| GET / POST | `/api/people` | list / create people |
+| DELETE | `/api/people/{id}` | deactivate and delete face templates |
+| POST | `/api/people/{id}/enroll` | multipart image upload |
+| POST | `/api/identify` | identify faces in one image, `mark=true` also records attendance |
+| GET | `/api/attendance?day=YYYY-MM-DD` | day report with summary |
+| GET | `/api/attendance.csv` | same as CSV |
+| GET | `/api/events`, `/api/unknown`, `/api/history` | sightings, unknown faces, daily counts |
+
+Interactive docs at `/docs`.
+
+## Training your own model
+
+The default backend is the pretrained FaceNet model, which is good enough
+to run the system. To train an IResNet with ArcFace loss instead (needs a
+GPU for anything beyond a small dataset):
+
+```bash
+# 1. align the training set (CASIA-WebFace or similar) to 112x112
+python scripts/align_dataset.py data/casia_raw data/casia_112
+python scripts/align_dataset.py data/lfw data/lfw_112
+
+# 2. train, validating on LFW pairs every epoch
+python -m faceattend.training.train_recognition --data data/casia_112 \
+    --arch ir50 --head arcface --epochs 20 --batch 256 --amp \
+    --val-root data/lfw_112 --val-pairs data/pairs.txt --out runs/ir50_arcface
+
+# 3. use it
+cp runs/ir50_arcface/best.pt weights/arcface_ir50.pt
+FA_RECOGNITION__BACKEND=arcface python -m faceattend run --source 0 --show
+```
+
+`scripts/export_onnx.py` exports a checkpoint to ONNX and checks the
+output against PyTorch. The anti-spoofing model is trained with
+`faceattend.training.train_antispoof` (see the docstring for the folder
+layout).
+
+## Evaluation
+
+```bash
+# 1:1 verification, LFW 10-fold protocol
+python -m faceattend.evaluation.verification --root data/lfw --pairs data/pairs.txt
+
+# open-set 1:N identification, closest to how an attendance camera is used
+python -m faceattend.evaluation.identification --root data/lfw --templates 3
+
+# per-frame vs track-level identity on video (YouTube Faces layout)
+python -m faceattend.evaluation.video_ablation --root data/ytf/frame_images_DB
+
+# speed of each model on this machine
+python -m faceattend.evaluation.latency --image some_photo.jpg
+```
+
+Each script writes a JSON file (and a plot where it makes sense) to
+`results/`. Measured so far, on a 2 vCPU Intel Xeon @ 2.10GHz with no GPU
+(median of 20 runs, one face):
+
+| Model | Params | Input | ms / face |
+|---|---|---|---|
+| MobileFaceNet | 1.0 M | 112 | 11.8 |
+| IResNet-18 | 24.0 M | 112 | 32.7 |
+| IResNet-50 | 43.6 M | 112 | 72.1 |
+| InceptionResnetV1 (FaceNet) | 23.5 M | 160 | 41.4 |
+| MTCNN detection, 640 px frame | | | 86.1 |
+
+On that machine the full pipeline with FaceNet ran at about 150 ms per
+frame with one face, so roughly 6-7 fps. That is enough for a door camera,
+because a person stays in view for a second or two and the tracker needs
+3 frames. Accuracy numbers go in [docs/experiments.md](docs/experiments.md)
+once the LFW and YouTube Faces runs are done; for reference, facenet-pytorch
+reports 99.65% LFW accuracy for the VGGFace2 model used here.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+The tests cover alignment maths, the margin heads (including a small
+training run that must separate synthetic classes), gallery matching,
+the tracker, all metrics against cases with known answers, the attendance
+rules, and the API end to end with a fake detector and embedder so they run
+in a few seconds without model weights.
+
+## Privacy
+
+Face embeddings are biometric data under the DPDP Act 2023 in India, GDPR
+in the EU and similar laws elsewhere. Get consent before enrolling anyone,
+keep `data/` off shared drives and out of git (it is in `.gitignore`), and
+delete a person's templates when they leave (`DELETE /api/people/{id}`
+does this). More in [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT for the code. Pretrained weights and datasets have their own licences,
+see the note in [LICENSE](LICENSE).
