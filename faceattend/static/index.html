@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>faceattend</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6ea;
+          --ok:#1f9d55; --late:#d97706; --bad:#c53030; --acc:#2557d6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:12px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; }
+  header .grow { flex:1; }
+  main { max-width:1180px; margin:20px auto; padding:0 20px; display:grid; grid-template-columns: 2fr 1fr; gap:18px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  section h2 { font-size:14px; margin:0 0 10px; }
+  .full { grid-column: 1 / -1; }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; }
+  .stat { flex:1; min-width:110px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-size:13px; }
+  th { color:var(--muted); font-weight:600; }
+  .tag { padding:1px 7px; border-radius:10px; font-size:12px; color:#fff; }
+  .present { background:var(--ok); } .late { background:var(--late); } .absent { background:var(--bad); }
+  .off_day, .not_yet { background:#9aa3ae; }
+  input, button, select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:5px; }
+  button { background:var(--acc); color:#fff; border-color:var(--acc); cursor:pointer; }
+  button.plain { background:#fff; color:var(--ink); border-color:var(--line); }
+  form { display:grid; gap:8px; }
+  .feed li { list-style:none; padding:6px 0; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; }
+  .feed ul { padding:0; margin:0; max-height:420px; overflow:auto; }
+  .feed img { width:36px; height:36px; object-fit:cover; border-radius:4px; background:#ddd; }
+  .muted { color:var(--muted); }
+  #msg { font-size:12px; white-space:pre-wrap; }
+  canvas { width:100%; height:140px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>faceattend</h1>
+  <span class="muted" id="health"></span>
+  <span class="grow"></span>
+  <input type="date" id="day">
+  <button class="plain" id="csv">Export CSV</button>
+  <input type="password" id="key" placeholder="API key (if set)" size="14">
+</header>
+
+<main>
+  <section class="full">
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section>
+    <h2>Attendance</h2>
+    <table>
+      <thead><tr><th>Name</th><th>Dept</th><th>Status</th><th>In</th><th>Out</th><th>Hours</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <section class="feed">
+    <h2>Recent sightings</h2>
+    <ul id="events"></ul>
+  </section>
+
+  <section>
+    <h2>Last 14 days</h2>
+    <canvas id="chart" width="700" height="140"></canvas>
+  </section>
+
+  <section>
+    <h2>Add person</h2>
+    <form id="add">
+      <input name="name" placeholder="Full name" required>
+      <input name="person_id" placeholder="ID (roll no / emp id), optional">
+      <input name="department" placeholder="Department">
+      <label class="muted">Photos (3 to 10, different angles and lighting)</label>
+      <input type="file" name="files" accept="image/*" multiple required>
+      <button>Add and enroll</button>
+      <div id="msg" class="muted"></div>
+    </form>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const today = new Date().toLocaleDateString("en-CA");
+$("#day").value = today;
+
+// browser storage can be unavailable (private mode, sandboxed frames)
+function getKey() { try { return localStorage.getItem("fa_key") || ""; } catch (e) { return ""; } }
+function setKey(v) { try { localStorage.setItem("fa_key", v); } catch (e) {} }
+$("#key").value = getKey();
+$("#key").addEventListener("change", e => { setKey(e.target.value); refresh(); });
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({}, opts.headers, getKey() ? {"X-API-Key": getKey()} : {});
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+
+const fmt = t => t ? t.slice(11, 16) : "-";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function loadAttendance() {
+  const d = $("#day").value;
+  const data = await api("/api/attendance?day=" + d);
+  const s = data.summary;
+  const cards = [["Present", (s.present||0) + (s.late||0)], ["On time", s.present||0], ["Late", s.late||0],
+                 ["Absent", s.absent||0], ["Early leave", s.early_leave||0], ["Total", s.total||0]];
+  $("#stats").innerHTML = cards.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join("");
+  $("#rows").innerHTML = data.rows.map(r => `<tr>
+      <td>${esc(r.name)}</td><td>${esc(r.department)}</td>
+      <td><span class="tag ${r.status}">${r.status.replace("_", " ")}${r.late_minutes ? " +" + r.late_minutes + "m" : ""}</span>
+          ${r.early_leave ? '<span class="tag late">left early</span>' : ""}</td>
+      <td>${fmt(r.check_in)}</td><td>${fmt(r.check_out)}</td><td>${r.hours || "-"}</td></tr>`).join("")
+    || '<tr><td colspan="6" class="muted">Nobody enrolled yet.</td></tr>';
+}
+
+async function loadEvents() {
+  const ev = await api("/api/events?limit=40");
+  $("#events").innerHTML = ev.map(e => `<li>
+      <img src="/api/snapshot/${e.id}" onerror="this.style.visibility='hidden'" alt="">
+      <div><b>${esc(e.name)}</b><br><span class="muted">${e.ts.slice(0, 10)} ${fmt(e.ts)} · ${esc(e.camera)} · ${(e.score ?? 0).toFixed(2)}</span></div>
+    </li>`).join("") || '<li class="muted">No sightings yet.</li>';
+}
+
+async function loadChart() {
+  const h = (await api("/api/history?days=14")).reverse();
+  const c = $("#chart"), g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  if (!h.length) { g.fillStyle = "#6b7280"; g.fillText("no data yet", 10, 20); return; }
+  const max = Math.max(...h.map(x => x.present), 1);
+  const bw = c.width / h.length;
+  h.forEach((x, i) => {
+    const ph = (x.present / max) * (c.height - 30), lh = (x.late / max) * (c.height - 30);
+    g.fillStyle = "#1f9d55"; g.fillRect(i * bw + 4, c.height - 18 - ph, bw - 8, ph);
+    g.fillStyle = "#d97706"; g.fillRect(i * bw + 4, c.height - 18 - lh, bw - 8, lh);
+    g.fillStyle = "#6b7280"; g.fillText(x.day.slice(5), i * bw + 4, c.height - 4);
+  });
+}
+
+async function refresh() {
+  try {
+    const hh = await api("/api/health");
+    $("#health").textContent = `${hh.enrolled} enrolled / ${hh.people} people`;
+    await Promise.all([loadAttendance(), loadEvents(), loadChart()]);
+  } catch (e) { $("#health").textContent = "error: " + e.message; }
+}
+
+$("#day").addEventListener("change", loadAttendance);
+$("#csv").addEventListener("click", async () => {
+  const r = await fetch("/api/attendance.csv?day=" + $("#day").value, {headers: getKey() ? {"X-API-Key": getKey()} : {}});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = `attendance_${$("#day").value}.csv`;
+  a.click();
+});
+
+$("#add").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const f = ev.target, msg = $("#msg");
+  msg.textContent = "saving...";
+  try {
+    const body = {name: f.name.value, department: f.department.value};
+    if (f.person_id.value) body.person_id = f.person_id.value;
+    const p = await api("/api/people", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const fd = new FormData();
+    for (const file of f.files.files) fd.append("files", file);
+    const r = await api(`/api/people/${p.id}/enroll`, {method: "POST", body: fd});
+    msg.textContent = `enrolled ${p.name}: ${r.added} photo(s) used` + (r.warnings.length ? "\n" + r.warnings.join("\n") : "");
+    f.reset();
+    refresh();
+  } catch (e) { msg.textContent = "failed: " + e.message; }
+});
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
